@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neighbourhood Mart – Local Store Online</title>
+<style>
+:root{--g:#0f4c3a;--y:#f2b705;--bg:#f6f8f2;--ink:#14211b;--r:#c93a27;--line:#d6ddcf;--mute:#5b6a61}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+header{background:var(--g);color:#fff;padding:28px 5vw 22px}
+header h1{margin:0;font:700 clamp(30px,6vw,52px)/1.05 Georgia,serif;letter-spacing:-.5px}
+header p{margin:6px 0 16px;max-width:52ch;color:#cfe3d9}
+nav{display:flex;gap:10px;flex-wrap:wrap}
+button,select,input,textarea{font:inherit}
+button{cursor:pointer;border:0;border-radius:8px;padding:9px 14px;background:var(--y);color:var(--ink);font-weight:600}
+button:hover{filter:brightness(.95)}button:disabled{background:#ccd;color:#667;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #1b7cff;outline-offset:2px}
+nav button{background:#ffffff1f;color:#fff}nav button.cart{background:var(--y);color:var(--ink)}
+main{padding:20px 5vw 50px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.bar input,.bar select,dialog input,dialog select,dialog textarea{padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#fff;width:100%}
+.bar input{flex:2 1 220px;width:auto}.bar select{flex:1 1 150px;width:auto}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:2px}
+.card img{width:100%;border-radius:10px;display:block}
+.card p{margin:2px 0}.card .grow{flex:1}
+.link{background:none;padding:6px 0 0;text-align:left;font:600 17px Georgia,serif;color:var(--ink)}
+.sm{font-size:13px;color:var(--mute)}s{color:var(--mute);font-size:14px}
+.off{color:var(--r);font-size:13px;font-weight:600}
+dialog{border:0;border-radius:16px;padding:22px;width:min(560px,94vw);max-height:90vh}
+dialog::backdrop{background:#0008}
+dialog h2{margin:0 0 10px;font-family:Georgia,serif}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.row button{padding:3px 10px}
+label{display:block;margin:8px 0 3px;font-size:14px;font-weight:600}
+.close{float:right;background:#eee}
+.step{padding:8px 0;color:var(--mute)}.step.done{color:var(--g);font-weight:700}
+.rev{border-top:1px solid var(--line);padding:8px 0}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Neighbourhood Mart</h1>
+  <p>Fresh groceries from the shop around the corner. Order online, we deliver to your door.</p>
+  <nav>
+    <button onclick="openTrack()">Track order</button>
+    <button onclick="$('#help').showModal()">Customer support</button>
+    <button class="cart" onclick="openCart()">Cart (<span id="count">0</span>)</button>
+  </nav>
+</header>
+<main>
+  <div class="bar">
+    <input id="q" type="search" placeholder="Search products" aria-label="Search products" oninput="render()">
+    <select id="cat" aria-label="Category" onchange="render()"></select>
+    <select id="sort" aria-label="Sort" onchange="render()">
+      <option value="">Sort: Featured</option><option value="low">Price: low to high</option>
+      <option value="high">Price: high to low</option><option value="rate">Top rated</option><option value="name">Name A–Z</option>
+    </select>
+  </div>
+  <section id="grid" aria-live="polite"></section>
+</main>
+
+<dialog id="pd"></dialog>
+<dialog id="cartD"><button class="close" onclick="this.closest('dialog').close()">Close</button><h2>Your cart</h2><div id="cartBody"></div></dialog>
+<dialog id="track">
+  <button class="close" onclick="this.closest('dialog').close()">Close</button><h2>Track your order</h2>
+  <label for="oid">Order ID</label><input id="oid" placeholder="e.g. NM1001">
+  <p><button onclick="trackOrder()">Track order</button></p><div id="trackOut"></div>
+  <p class="sm">Demo: the status advances every 30 seconds.</p>
+</dialog>
+<dialog id="help">
+  <button class="close" onclick="this.closest('dialog').close()">Close</button><h2>Customer support</h2>
+  <label for="hn">Your name</label><input id="hn">
+  <label for="hm">How can we help?</label><textarea id="hm" rows="4"></textarea>
+  <p><button onclick="ticket()">Send message</button></p><div id="helpOut"></div>
+</dialog>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const money = n => "₹" + n.toLocaleString("en-IN");
+const esc = t => String(t).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---------- Product catalogue (id, name, category, price, MRP, emoji, colour, description, base rating, stock) ---------- */
+const P = [
+ {id:1,n:"Farm Tomatoes, 1 kg",c:"Vegetables",p:40,m:50,e:"🍅",b:"#ffd9d2",d:"Firm, ripe tomatoes from nearby farms.",r:4.4,s:30},
+ {id:2,n:"Onions, 1 kg",c:"Vegetables",p:35,m:42,e:"🧅",b:"#f3e1c7",d:"Fresh red onions, good for everyday cooking.",r:4.2,s:40},
+ {id:3,n:"Bananas, 1 dozen",c:"Fruits",p:60,m:70,e:"🍌",b:"#fff1a8",d:"Naturally ripened local bananas.",r:4.6,s:25},
+ {id:4,n:"Alphonso Mangoes, 1 kg",c:"Fruits",p:180,m:220,e:"🥭",b:"#ffe0a3",d:"Sweet, juicy mangoes picked at peak ripeness.",r:4.8,s:4},
+ {id:5,n:"Basmati Rice, 5 kg",c:"Grocery",p:480,m:560,e:"🍚",b:"#eef2f7",d:"Long-grain aged basmati rice.",r:4.5,s:20},
+ {id:6,n:"Toor Dal, 1 kg",c:"Grocery",p:145,m:160,e:"🫘",b:"#fbe7b5",d:"Clean, unpolished toor dal.",r:4.3,s:35},
+ {id:7,n:"Filter Coffee Powder, 250 g",c:"Beverages",p:150,m:175,e:"☕",b:"#e6d2c2",d:"Freshly ground 80:20 coffee-chicory blend.",r:4.7,s:18},
+ {id:8,n:"Assam Tea, 250 g",c:"Beverages",p:110,m:125,e:"🍵",b:"#d6ecd0",d:"Strong, aromatic CTC tea leaves.",r:4.1,s:22},
+ {id:9,n:"Fresh Milk, 1 L",c:"Dairy",p:56,m:58,e:"🥛",b:"#e3f0fb",d:"Pasteurised full-cream milk, delivered chilled.",r:4.5,s:50},
+ {id:10,n:"Farm Eggs, 12 pcs",c:"Dairy",p:84,m:96,e:"🥚",b:"#fbefe0",d:"Country eggs from local poultry farms.",r:4.4,s:2},
+ {id:11,n:"Groundnut Oil, 1 L",c:"Grocery",p:190,m:215,e:"🛢️",b:"#ffe9a6",d:"Cold-pressed groundnut oil.",r:4.6,s:15},
+ {id:12,n:"Idli Batter, 1 kg",c:"Ready to Cook",p:65,m:75,e:"🥣",b:"#f2f2e8",d:"Stone-ground idli and dosa batter, made today.",r:4.7,s:0}
+];
+
+/* ---------- State (saved in the browser) ---------- */
+let S = {cart:{}, orders:[], reviews:{}, tickets:[], stock:{}, seq:1000};
+try { Object.assign(S, JSON.parse(localStorage.getItem("nm") || "{}")); } catch (e) {}
+const save = () => { try { localStorage.setItem("nm", JSON.stringify(S)); } catch (e) {} };
+const stock = p => S.stock[p.id] ?? p.s;
+const find = id => P.find(x => x.id == id);
+const img = p => "data:image/svg+xml," + encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 150'><rect width='200' height='150' fill='${p.b}'/><circle cx='100' cy='140' r='75' fill='#fff' opacity='.55'/><text x='100' y='100' font-size='70' text-anchor='middle'>${p.e}</text></svg>`);
+const stars = n => "★".repeat(Math.round(n)) + "☆".repeat(5 - Math.round(n));
+const avg = p => { const a = [p.r, ...(S.reviews[p.id] || []).map(x => x.s)]; return a.reduce((x, y) => x + y) / a.length; };
+function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); setTimeout(() => el.classList.remove("on"), 1800); }
+
+/* ---------- Product listing with search, filter, sort ---------- */
+$("#cat").innerHTML = ["All", ...new Set(P.map(p => p.c))].map(c => `<option>${c}</option>`).join("");
+function render() {
+  const q = $("#q").value.toLowerCase(), c = $("#cat").value, s = $("#sort").value;
+  const L = P.filter(p => (c === "All" || p.c === c) && (p.n + " " + p.d).toLowerCase().includes(q));
+  const f = {low:(a,b)=>a.p-b.p, high:(a,b)=>b.p-a.p, rate:(a,b)=>avg(b)-avg(a), name:(a,b)=>a.n.localeCompare(b.n)}[s];
+  if (f) L.sort(f);
+  $("#grid").innerHTML = L.map(p => `
+    <article class="card">
+      <img src="${img(p)}" alt="${p.n}">
+      <button class="link" onclick="openP(${p.id})">${p.n}</button>
+      <p class="sm grow">${p.c}${stock(p) > 0 && stock(p) <= 5 ? ` · <b style="color:var(--r)">Only ${stock(p)} left</b>` : ""}</p>
+      <p><b>${money(p.p)}</b> <s>${money(p.m)}</s> <span class="off">${Math.round(100 - p.p / p.m * 100)}% off</span></p>
+      <p class="sm">${stars(avg(p))} ${avg(p).toFixed(1)}</p>
+      <button onclick="add(${p.id})" ${stock(p) ? "" : "disabled"}>${stock(p) ? "Add to cart" : "Sold out"}</button>
+    </article>`).join("") || "<p>No products match. Clear the search or choose another category.</p>";
+  $("#count").textContent = Object.values(S.cart).reduce((a, b) => a + b, 0);
+}
+
+/* ---------- Product details + reviews ---------- */
+function openP(id) {
+  const p = find(id), R = S.reviews[id] || [];
+  $("#pd").innerHTML = `<button class="close" onclick="this.closest('dialog').close()">Close</button>
+    <img src="${img(p)}" alt="${p.n}" style="width:100%;border-radius:10px">
+    <h2>${p.n}</h2><p>${p.d}</p>
+    <p><b>${money(p.p)}</b> <s>${money(p.m)}</s> · ${stars(avg(p))} ${avg(p).toFixed(1)} · ${stock(p) ? stock(p) + " in stock" : "Sold out"}</p>
+    <button onclick="add(${p.id})" ${stock(p) ? "" : "disabled"}>Add to cart</button>
+    <h3>Customer reviews (${R.length})</h3>
+    ${R.map(r => `<div class="rev"><b>${esc(r.n)}</b> <span style="color:#b57e00">${stars(r.s)}</span><br>${esc(r.t)}</div>`).join("") || "<p class='sm'>No reviews yet. Be the first to write one.</p>"}
+    <label for="rn">Your name</label><input id="rn">
+    <label for="rs">Rating</label><select id="rs"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select>
+    <label for="rt">Review</label><textarea id="rt" rows="2"></textarea>
+    <p><button onclick="review(${p.id})">Post review</button></p>`;
+  $("#pd").showModal();
+}
+function review(id) {
+  const n = $("#rn").value.trim(), t = $("#rt").value.trim();
+  if (!n || !t) return toast("Enter your name and a review.");
+  (S.reviews[id] ||= []).push({n, t, s: +$("#rs").value});
+  save(); render(); openP(id); toast("Review posted");
+}
+
+/* ---------- Shopping cart ---------- */
+function add(id) {
+  const p = find(id);
+  if ((S.cart[id] || 0) >= stock(p)) return toast("No more stock available.");
+  S.cart[id] = (S.cart[id] || 0) + 1; save(); render(); toast("Added to cart");
+}
+function qty(id, d) {
+  const p = find(id), n = (S.cart[id] || 0) + d;
+  if (n > stock(p)) return toast("No more stock available.");
+  if (n <= 0) delete S.cart[id]; else S.cart[id] = n;
+  save(); render(); openCart();
+}
+function totals() {
+  const sub = Object.entries(S.cart).reduce((a, [id, q]) => a + find(id).p * q, 0);
+  const ship = sub && sub < 500 ? 40 : 0;
+  return {sub, ship, total: sub + ship};
+}
+function openCart() {
+  const items = Object.entries(S.cart), t = totals();
+  $("#cartBody").innerHTML = items.length ? items.map(([id, q]) => { const p = find(id);
+    return `<div class="row"><span>${p.e} ${p.n}</span><span><button onclick="qty(${id},-1)" aria-label="Remove one">−</button> ${q} <button onclick="qty(${id},1)" aria-label="Add one">+</button></span><b>${money(p.p * q)}</b></div>`; }).join("") +
+    `<p>Subtotal: ${money(t.sub)}<br>Delivery: ${t.ship ? money(t.ship) + " (free above ₹500)" : "Free"}<br><b>Total: ${money(t.total)}</b></p>
+     <label for="cn">Name</label><input id="cn"><label for="cp">Phone</label><input id="cp" inputmode="tel">
+     <label for="ca">Delivery address</label><textarea id="ca" rows="2"></textarea>
+     <p><button onclick="place()">Place order (cash on delivery)</button></p>`
+    : "<p>Your cart is empty. Add something from the shop.</p>";
+  if (!$("#cartD").open) $("#cartD").showModal();
+}
+function place() {
+  const name = $("#cn").value.trim(), phone = $("#cp").value.trim(), addr = $("#ca").value.trim();
+  if (!name || !/^\d{10}$/.test(phone.replace(/\D/g, "").slice(-10)) || !addr) return toast("Enter name, a 10-digit phone and address.");
+  const t = totals(), id = "NM" + (++S.seq);
+  const items = Object.entries(S.cart).map(([i, q]) => ({n: find(i).n, q, p: find(i).p}));
+  Object.entries(S.cart).forEach(([i, q]) => S.stock[i] = stock(find(i)) - q);
+  S.orders.push({id, name, phone, addr, items, total: t.total, at: Date.now()});
+  S.cart = {}; save(); render();
+  $("#cartBody").innerHTML = `<h3>Order placed ✔</h3><p>Thank you, ${esc(name)}. Your order ID is <b>${id}</b>. Total payable on delivery: <b>${money(t.total)}</b>.</p><p>Use “Track order” to follow it.</p>`;
+}
+
+/* ---------- Order tracking ---------- */
+const STAGES = ["Order placed", "Packed at store", "Out for delivery", "Delivered"];
+function openTrack() { $("#trackOut").innerHTML = ""; $("#track").showModal(); }
+function trackOrder() {
+  const o = S.orders.find(x => x.id === $("#oid").value.trim().toUpperCase());
+  if (!o) return $("#trackOut").innerHTML = "<p>We couldn't find that order. Check the ID and try again.</p>";
+  const st = Math.min(3, Math.floor((Date.now() - o.at) / 30000));
+  $("#trackOut").innerHTML = `<p><b>${o.id}</b> · ${o.items.map(i => i.q + "× " + i.n).join(", ")} · ${money(o.total)}</p>` +
+    STAGES.map((s, i) => `<div class="step ${i <= st ? "done" : ""}">${i <= st ? "✔" : "○"} ${s}</div>`).join("");
+}
+
+/* ---------- Customer support ---------- */
+function ticket() {
+  const n = $("#hn").value.trim(), m = $("#hm").value.trim();
+  if (!n || !m) return toast("Enter your name and message.");
+  const id = "T" + (S.tickets.length + 1);
+  S.tickets.push({id, n, m, at: Date.now()}); save();
+  $("#helpOut").innerHTML = `<p>Thanks, ${esc(n)}. Your request <b>${id}</b> is logged. The store will call you within 24 hours.</p>`;
+  $("#hm").value = "";
+}
+
+render();
+</script>
+</body>
+</html>

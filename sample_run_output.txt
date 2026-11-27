@@ -1,0 +1,6 @@
+Loaded shop: 12 products
+Filter Dairy + sort low-high: ['Fresh Milk, 1 L', 'Farm Eggs, 12 pcs']
+Order placed: Order placed ✔  Thank you, Test Customer. Your order ID is NM1001. Total payable on delivery: ₹431.  Use “Track order” to follow it.
+Tracking: NM1001 · 1× Onions, 1 kg, 2× Filter Coffee Powder, 250 g, 1× Fresh Milk, 1 L · ₹431 |  | ✔ Order placed | ○ Packed at store | ○ Out for delivery | ○ Delivered
+Support: Thanks, Test Customer. Your request T1 is logged. The store will call you within 24 hours.
+JS errors: none
